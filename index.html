@@ -77,7 +77,7 @@
     <h2>待执行信号 · 纸面</h2>
     <div id="intentBanner" class="banner off">等待信号数据…</div>
     <div class="card scroll"><table>
-      <thead><tr><th>策略</th><th>标的</th><th>方向</th><th>评分</th><th>参考价</th><th>止损</th><th>TP1</th><th>TP2</th><th>数量</th><th>风险</th></tr></thead>
+      <thead><tr><th>策略</th><th>标的</th><th>方向</th><th>评分</th><th>参考价</th><th>止损</th><th>TP1</th><th>TP2</th><th>数量</th><th>风险</th><th>信号时间</th><th>状态</th></tr></thead>
       <tbody id="intentBody"></tbody>
     </table></div>
   </section>
@@ -117,6 +117,10 @@ const pct = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? "—" : 
 const money = (v, d = 0) => (v === null || v === undefined) ? "—" : (v >= 0 ? "+" : "") + fmt(v, d);
 const cls = (v) => v > 0 ? "pos" : (v < 0 ? "neg" : "dim");
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const px = (v) => (v === null || v === undefined || isNaN(v)) ? "—"
+  : fmt(v, Math.abs(v) < 1 ? 5 : Math.abs(v) < 100 ? 3 : 2);
+const qty = (v) => (v === null || v === undefined || isNaN(v)) ? "—"
+  : fmt(v, Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 10 ? 1 : 4);
 
 function kpi(label, value, sub, color) {
   return `<div class="kpi"><div class="l">${label}</div>
@@ -229,18 +233,22 @@ function loadIntents() {
           <td>${esc(it.symbol)}</td>
           <td><span class="tag ${it.dir}">${esc(it.dir)}</span></td>
           <td>${Number(it.score).toFixed(0)}</td>
-          <td>${fmt(it.ref_entry, 4)}</td>
-          <td>${fmt(it.stop, 4)}</td>
-          <td>${fmt(it.tp1, 4)}</td>
-          <td>${fmt(it.tp2, 4)}</td>
-          <td>${fmt(it.qty, 4)}</td>
-          <td>${money(it.risk_usd, 0)} U</td>
-        </tr>`).join("") || `<tr><td colspan="10" class="empty">最后一根 K 线没有触发信号</td></tr>`;
+          <td>${px(it.ref_entry)}</td>
+          <td>${px(it.stop)}</td>
+          <td>${px(it.tp1)}</td>
+          <td>${px(it.tp2)}</td>
+          <td>${qty(it.qty)}</td>
+          <td>${fmt(it.risk_usd, 0)} U</td>
+          <td class="dim">${esc(it.bar_dt || "—")}</td>
+          <td>${it.status === "fresh"
+            ? '<span class="tag LONG">刚触发</span>'
+            : '<span class="tag">有效 ' + Number(it.age_h).toFixed(0) + 'h</span>'}</td>
+        </tr>`).join("") || `<tr><td colspan="12" class="empty">最近 24 小时没有有效信号</td></tr>`;
     })
     .catch(() => {
       banner.className = "banner off";
       banner.textContent = "暂无信号文件（本机未运行 live_signals.py）";
-      body.innerHTML = `<tr><td colspan="10" class="empty">—</td></tr>`;
+      body.innerHTML = `<tr><td colspan="12" class="empty">—</td></tr>`;
     });
 }
 
