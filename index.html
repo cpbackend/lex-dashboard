@@ -184,7 +184,8 @@ function showError(err) {
 }
 
 function loadSnapshot() {
-  const url = (window.SNAPSHOT_URL || "").trim() || "./snapshot.json";
+  let url = (window.SNAPSHOT_URL || "").trim() || "./snapshot.json";
+  url += (url.indexOf("?") >= 0 ? "&" : "?") + "t=" + Date.now();
   return fetch(url, { cache: "no-store" }).then(r => {
     if (!r.ok) throw new Error("HTTP " + r.status + " @ " + url);
     return r.json();
