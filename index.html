@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>四策略监控 · 只读快照</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#121926; --panel2:#0f1622; --line:#1e2a3d;
+    --txt:#e6edf7; --dim:#8b9bb4; --green:#33d69f; --red:#ff6b7a;
+    --amber:#f5b544; --blue:#5aa9ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#16233a 0%,var(--bg) 55%);
+       color:var(--txt);font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1200px;margin:0 auto;padding:28px 18px 60px}
+  header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+  h1{font-size:20px;margin:0;letter-spacing:.5px}
+  .muted{color:var(--dim);font-size:12px}
+  .pill{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--dim)}
+  .grid{display:grid;gap:16px}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:18px}
+  .kpi{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);
+       border-radius:12px;padding:14px 16px}
+  .kpi .l{color:var(--dim);font-size:11px;letter-spacing:.6px;text-transform:uppercase}
+  .kpi .v{font-size:22px;font-weight:600;margin-top:6px;font-variant-numeric:tabular-nums}
+  .kpi .s{font-size:11px;color:var(--dim);margin-top:2px}
+  .chans{grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin-bottom:22px}
+  .chan{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);
+        border-radius:12px;padding:16px;position:relative;overflow:hidden}
+  .chan::after{content:"";position:absolute;inset:0 auto auto 0;width:3px;height:100%;
+        background:var(--blue);opacity:.6}
+  .chan h3{margin:0 0 2px;font-size:15px}
+  .chan .code{font-size:11px;color:var(--dim);letter-spacing:1px}
+  .chan .eq{font-size:24px;font-weight:600;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+  .row{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--dim);margin-top:4px}
+  .row b{color:var(--txt);font-weight:500;font-variant-numeric:tabular-nums}
+  section{margin-top:26px}
+  h2{font-size:14px;letter-spacing:.8px;color:var(--dim);text-transform:uppercase;margin:0 0 10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.5px;background:var(--panel2)}
+  tbody tr:hover{background:#16203366}
+  .pos{color:var(--green)} .neg{color:var(--red)} .dim{color:var(--dim)}
+  .tag{font-size:10.5px;padding:1px 6px;border-radius:5px;border:1px solid var(--line)}
+  .tag.LONG{color:var(--green);border-color:#1f5c47}
+  .tag.SHORT{color:var(--red);border-color:#6b2b34}
+  .scroll{max-height:520px;overflow:auto}
+  .empty{padding:24px;color:var(--dim);text-align:center}
+  footer{margin-top:34px;color:var(--dim);font-size:11.5px;line-height:1.7}
+  a{color:var(--blue);text-decoration:none}
+  @media (max-width:640px){.kpi .v{font-size:19px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>四策略监控 · 只读快照</h1>
+      <div class="muted">流动性 / Ta 模型 / 1H 双轨 / 神盾20　·　静态托管，不含任何密钥</div>
+    </div>
+    <div style="text-align:right">
+      <span class="pill" id="stamp">加载中…</span>
+      <div class="muted" id="src" style="margin-top:6px"></div>
+    </div>
+  </header>
+
+  <div class="grid kpis" id="kpis"></div>
+  <div class="grid chans" id="chans"></div>
+
+  <section>
+    <h2>在途持仓</h2>
+    <div class="card scroll"><table>
+      <thead><tr><th>策略</th><th>标的</th><th>方向</th><th>入场</th><th>标记</th><th>浮盈</th><th>ROE</th><th>评分</th><th>触发</th></tr></thead>
+      <tbody id="posBody"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>最近平仓</h2>
+    <div class="card scroll"><table>
+      <thead><tr><th>平仓时间</th><th>策略</th><th>标的</th><th>方向</th><th>净盈亏</th><th>R</th><th>原因</th></tr></thead>
+      <tbody id="tradeBody"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>策略事件</h2>
+    <div class="card"><div id="events" style="padding:6px 12px"></div></div>
+  </section>
+
+  <footer>
+    <div>数据为周期性快照，仅供研究，不构成投资建议。页面为纯静态文件，所有交易逻辑与数据库均在本机。</div>
+    <div id="footStats"></div>
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 0) => (v === null || v === undefined || isNaN(v)) ? "—" :
+  Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? "—" : Number(v).toFixed(d) + "%";
+const money = (v, d = 0) => (v === null || v === undefined) ? "—" : (v >= 0 ? "+" : "") + fmt(v, d);
+const cls = (v) => v > 0 ? "pos" : (v < 0 ? "neg" : "dim");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function kpi(label, value, sub, color) {
+  return `<div class="kpi"><div class="l">${label}</div>
+    <div class="v ${color || ""}">${value}</div><div class="s">${sub || ""}</div></div>`;
+}
+
+function render(d) {
+  const s = d.summary || {};
+  $("stamp").textContent = "导出 " + (d.generated_at || "—");
+  $("src").textContent = "数据时间 " + (d.source_fetched_at || "—");
+
+  $("kpis").innerHTML = [
+    kpi("总权益", fmt(s.total_equity, 0) + " U", "基准 " + fmt(s.total_initial, 0) + " U", ""),
+    kpi("累计收益", pct(s.return_pct), "已实现 " + money(s.realized_pnl) + " U", cls(s.return_pct)),
+    kpi("综合胜率", pct(s.agg_win_rate, 1), s.total_wins + " 胜 / " + s.total_losses + " 负", ""),
+    kpi("Profit Factor", s.agg_profit_factor == null ? "—" : Number(s.agg_profit_factor).toFixed(2),
+        "共 " + fmt(s.total_closed) + " 笔", ""),
+    kpi("最大回撤", pct(s.max_channel_dd), "单频道口径", "neg"),
+    kpi("在途 / 挂单", fmt(s.open_count) + " / " + fmt(s.pending_count), "手续费 " + money(-Math.abs(s.total_fees)) + " U", "")
+  ].join("");
+
+  $("chans").innerHTML = (d.channels || []).map(c => `
+    <div class="chan">
+      <div class="code">${esc(c.code || "")}</div>
+      <h3>${esc(c.name || "")}</h3>
+      <div class="muted" style="font-size:11px">${esc(c.en_name || "")}</div>
+      <div class="eq">${fmt(c.equity, 0)} <span class="muted" style="font-size:12px">U</span></div>
+      <div class="row"><span>已实现</span><b class="${cls(c.realized_pnl)}">${money(c.realized_pnl)} U</b></div>
+      <div class="row"><span>胜率 / PF</span><b>${pct(c.win_rate_pct, 1)} / ${c.profit_factor == null ? "—" : Number(c.profit_factor).toFixed(2)}</b></div>
+      <div class="row"><span>回撤 / 平均R</span><b>${pct(c.max_drawdown_pct)} / ${Number(c.avg_r ?? 0).toFixed(2)}</b></div>
+      <div class="row"><span>持仓 / 挂单</span><b>${fmt(c.open_positions_count)} / ${fmt(c.pending_orders_count)}</b></div>
+      <div class="row"><span>更新</span><b>${esc((c.last_update_cst || "").slice(5, 16))}</b></div>
+    </div>`).join("") || `<div class="empty">无数据</div>`;
+
+  const pos = d.positions || [];
+  $("posBody").innerHTML = pos.map(p => `
+    <tr>
+      <td class="dim">${esc((p.channel_id || "").replace("_", " "))}</td>
+      <td>${esc(p.symbol)}</td>
+      <td><span class="tag ${p.dir}">${esc(p.dir)}</span></td>
+      <td>${fmt(p.entry_price, 6)}</td>
+      <td>${fmt(p.mark_price, 6)}</td>
+      <td class="${cls(p.unrealized_pnl)}">${money(p.unrealized_pnl, 2)}</td>
+      <td class="${cls(p.roe_pct)}">${Number(p.roe_pct ?? 0).toFixed(2)}%</td>
+      <td>${fmt(p.score, 0)}</td>
+      <td class="dim" style="max-width:280px;overflow:hidden;text-overflow:ellipsis">${esc(p.trigger || "")}</td>
+    </tr>`).join("") || `<tr><td colspan="9" class="empty">暂无持仓</td></tr>`;
+
+  const tr = d.trades || [];
+  $("tradeBody").innerHTML = tr.map(t => `
+    <tr>
+      <td class="dim">${esc((t.close_time || "").slice(5))}</td>
+      <td>${esc((t.channel_id || "").replace("_", " "))}</td>
+      <td>${esc(t.symbol)}</td>
+      <td><span class="tag ${t.dir}">${esc(t.dir)}</span></td>
+      <td class="${cls(t.net_pnl)}">${money(t.net_pnl, 2)}</td>
+      <td class="${cls(t.r_mult)}">${Number(t.r_mult ?? 0).toFixed(2)}</td>
+      <td class="dim">${esc(t.exit_reason || "")}</td>
+    </tr>`).join("") || `<tr><td colspan="7" class="empty">暂无记录</td></tr>`;
+
+  $("events").innerHTML = (d.events || []).slice(0, 12).map(e => `
+    <div style="display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)">
+      <span class="dim" style="min-width:96px">${esc((e.ts || "").slice(5, 16))}</span>
+      <span class="dim" style="min-width:110px">${esc((e.channel_id || "").replace("_", " "))}</span>
+      <span class="${e.tone === "bull" ? "pos" : (e.tone === "bear" ? "neg" : "")}">${esc(e.type || "")}</span>
+      <span style="flex:1">${esc(e.summary || "")}</span>
+    </div>`).join("") || `<div class="empty">暂无事件</div>`;
+
+  $("footStats").textContent = "快照内含 " + (d.channels || []).length + " 个策略、"
+    + (d.positions || []).length + " 个持仓、" + (d.trades || []).length + " 条近期平仓、"
+    + (d.events || []).length + " 条事件。";
+}
+
+function showError(err) {
+  $("kpis").innerHTML = `<div class="empty" style="grid-column:1/-1">
+    未能加载 <code>snapshot.json</code>：${esc(err.message)}<br>
+    请先运行 <code>export_site.py</code> 生成快照，再一起部署。</div>`;
+}
+
+function loadSnapshot() {
+  const url = (window.SNAPSHOT_URL || "").trim() || "./snapshot.json";
+  return fetch(url, { cache: "no-store" }).then(r => {
+    if (!r.ok) throw new Error("HTTP " + r.status + " @ " + url);
+    return r.json();
+  });
+}
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = () => res();
+    s.onerror = () => rej(new Error("无法加载 " + src));
+    document.head.appendChild(s);
+  });
+}
+
+function withTimeout(p, ms) {
+  return Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(new Error("加载超时")), ms))
+  ]);
+}
+
+// 数据来源优先级：
+//   1) config.js 指向的 Appwrite Storage 实时快照（每 15 分钟更新，CORS 已按站点域名放行）
+//   2) data.js 内联快照（同仓库兜底，随页面一起部署）
+//   3) 同目录 snapshot.json（本地预览）
+(async function boot() {
+  try {
+    await withTimeout(loadScript("./config.js"), 6000);
+    if (window.SNAPSHOT_URL) {
+      render(await withTimeout(loadSnapshot(), 15000));
+      return;
+    }
+  } catch (e) { /* 回退到 data.js */ }
+
+  try {
+    await loadScript("./data.js");
+    if (window.__SNAP) { render(window.__SNAP); return; }
+  } catch (e) { /* 回退到 snapshot.json */ }
+
+  try { render(await loadSnapshot()); } catch (e) { showError(e); }
+})();
+</script>
+</body>
+</html>
