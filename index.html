@@ -48,6 +48,10 @@
   .tag.SHORT{color:var(--red);border-color:#6b2b34}
   .scroll{max-height:520px;overflow:auto}
   .empty{padding:24px;color:var(--dim);text-align:center}
+  .banner{margin:0 0 10px;padding:9px 12px;border-radius:9px;font-size:12px;border:1px solid var(--line)}
+  .banner.ok{color:var(--green);border-color:#1f5c47;background:rgba(51,214,159,.06)}
+  .banner.warn{color:var(--amber);border-color:#5c4a1f;background:rgba(245,181,68,.06)}
+  .banner.off{color:var(--dim)}
   footer{margin-top:34px;color:var(--dim);font-size:11.5px;line-height:1.7}
   a{color:var(--blue);text-decoration:none}
   @media (max-width:640px){.kpi .v{font-size:19px}}
@@ -68,6 +72,15 @@
 
   <div class="grid kpis" id="kpis"></div>
   <div class="grid chans" id="chans"></div>
+
+  <section>
+    <h2>待执行信号 · 纸面</h2>
+    <div id="intentBanner" class="banner off">等待信号数据…</div>
+    <div class="card scroll"><table>
+      <thead><tr><th>策略</th><th>标的</th><th>方向</th><th>评分</th><th>参考价</th><th>止损</th><th>TP1</th><th>TP2</th><th>数量</th><th>风险</th></tr></thead>
+      <tbody id="intentBody"></tbody>
+    </table></div>
+  </section>
 
   <section>
     <h2>在途持仓</h2>
@@ -175,6 +188,60 @@ function render(d) {
   $("footStats").textContent = "快照内含 " + (d.channels || []).length + " 个策略、"
     + (d.positions || []).length + " 个持仓、" + (d.trades || []).length + " 条近期平仓、"
     + (d.events || []).length + " 条事件。";
+
+  loadIntents();
+}
+
+function intentsUrl() {
+  const base = (window.SNAPSHOT_URL || "").trim();
+  if (base && base.indexOf("/files/snapshot/view") >= 0) {
+    return base.replace("/files/snapshot/view", "/files/intents/view");
+  }
+  return "./intents.json";
+}
+
+function fetchJson(url) {
+  return fetch(url + (url.indexOf("?") >= 0 ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" })
+    .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+}
+
+function loadIntents() {
+  const banner = $("intentBanner"), body = $("intentBody");
+  if (!banner || !body) return;
+  const remote = intentsUrl();
+  fetchJson(remote)
+    .catch(() => remote === "./intents.json" ? Promise.reject(new Error("missing")) : fetchJson("./intents.json"))
+    .then(d => {
+      const its = d.intents || [];
+      if (d.stale) {
+        banner.className = "banner warn";
+        banner.textContent = "数据滞后 " + Number(d.data_age_h).toFixed(1)
+          + " 小时（最后 K 线 " + (d.data_ts ? new Date(d.data_ts).toLocaleString("zh-CN", { hour12: false }) : "—")
+          + "）· 仅作参考，不要照此下单";
+      } else {
+        banner.className = "banner ok";
+        banner.textContent = "纸面信号 · 截至 " + (d.data_ts ? new Date(d.data_ts).toLocaleString("zh-CN", { hour12: false }) : "—")
+          + " · 不会自动下单";
+      }
+      body.innerHTML = its.map(it => `
+        <tr>
+          <td class="dim">${esc(it.book)}</td>
+          <td>${esc(it.symbol)}</td>
+          <td><span class="tag ${it.dir}">${esc(it.dir)}</span></td>
+          <td>${Number(it.score).toFixed(0)}</td>
+          <td>${fmt(it.ref_entry, 4)}</td>
+          <td>${fmt(it.stop, 4)}</td>
+          <td>${fmt(it.tp1, 4)}</td>
+          <td>${fmt(it.tp2, 4)}</td>
+          <td>${fmt(it.qty, 4)}</td>
+          <td>${money(it.risk_usd, 0)} U</td>
+        </tr>`).join("") || `<tr><td colspan="10" class="empty">最后一根 K 线没有触发信号</td></tr>`;
+    })
+    .catch(() => {
+      banner.className = "banner off";
+      banner.textContent = "暂无信号文件（本机未运行 live_signals.py）";
+      body.innerHTML = `<tr><td colspan="10" class="empty">—</td></tr>`;
+    });
 }
 
 function showError(err) {
